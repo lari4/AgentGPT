@@ -543,3 +543,80 @@ public_description = "Grant access to your Notion, Google Drive, etc."
 - Интеграция с внешними сервисами (Notion, Google Drive)
 
 ---
+
+## 5. Генерация контента
+
+Промпты и инструменты для создания различных типов контента: изображений, названий агентов.
+
+### 5.1 Image Tool (Генерация изображений)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/tools/image.py:48-54`
+
+**Назначение:** Генерирует AI изображения на основе текстового описания. Используется для создания визуального контента.
+
+**Входные переменные:**
+- Детальное описание изображения (prompt)
+
+**Описание инструмента:**
+
+```python
+description = "Used to sketch, draw, or generate an image."
+
+public_description = "Generate AI images."
+
+arg_description = (
+    "The input prompt to the image generator. This should be a detailed description of the "
+    "image touching on image style, image focus, color, etc."
+)
+```
+
+**Ключевые особенности:**
+- Требует детального описания
+- Описание должно включать: стиль, фокус, цвета, детали
+- Генерирует изображения через AI модель
+- Используется для визуализации концепций
+
+---
+
+### 5.2 Generate Agent Name Prompt (Генерация имени агента)
+
+**Файл:** `next/src/server/api/routers/agentRouter.ts:38-42`
+
+**Назначение:** Автоматически создает короткое, запоминающееся имя для агента на основе его цели. Используется в UI для быстрого старта.
+
+**Входные переменные:**
+- `goal` - цель пользователя
+
+**Системное сообщение:**
+
+```typescript
+const systemMessage = `Summarize this into one or two words followed by "GPT" and a single emoji.
+Examples:
+- 'I want to buy a house' becomes HouseGPT 🏠
+- 'Analyze top stock prices and generate a report' becomes AnalyzeStockGPT 📈
+`;
+```
+
+**Ключевые особенности:**
+- Создает имена в формате "[Действие]GPT [Эмодзи]"
+- Максимально короткое и емкое название
+- Автоматически добавляет релевантный эмодзи
+- Использует модель gpt-3.5-turbo
+- Применяется в пользовательском интерфейсе
+
+**Пример использования:**
+
+```typescript
+const messages = [
+  {
+    role: "system" as const,
+    content: systemMessage,
+  },
+  {
+    role: "user" as const,
+    content: `${input.goal}`,
+  },
+];
+```
+
+---
