@@ -620,3 +620,294 @@ const messages = [
 ```
 
 ---
+
+## 6. Взаимодействие с пользователем
+
+Готовые шаблоны промптов и примеры для быстрого старта работы с агентами.
+
+### 6.1 Chat Prompt (Чат с пользователем)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/prompts.py:174-185`
+
+**Назначение:** Обеспечивает разговорный интерфейс с агентом на основе истории беседы. Используется для интерактивного общения.
+
+**Входные переменные:**
+- `language` - язык ответа
+
+**Ключевые особенности:**
+- Использует только предоставленный контекст
+- Запрет на галлюцинации
+- Работает с историей сообщений
+
+**Промпт:**
+
+```python
+chat_prompt = PromptTemplate(
+    template="""You are a helpful AI Assistant called AgentGPT. You answer in the "{language}" language.
+Provide a response based on the conversation history.
+Use only the information provided.
+
+RESPONSE:""",
+    input_variables=["language"],
+)
+```
+
+---
+
+### 6.2 Template Prompts (Шаблоны для быстрого старта)
+
+**Файл:** `next/src/components/templates/TemplateData.tsx`
+
+**Назначение:** Коллекция из 20 предварительно настроенных шаблонов агентов для различных задач. Позволяет пользователям быстро начать работу с агентом.
+
+**Категории шаблонов:**
+- Academics and Professional (Академические и профессиональные)
+- Creative and Social (Творческие и социальные)
+- Health and Fitness (Здоровье и фитнес)
+- Science and Technology (Наука и технологии)
+- Other (Прочее)
+
+#### 6.2.1 ResearchGPT - Исследовательские отчеты
+
+**Категория:** Academics and Professional
+
+**Описание:** Генерирует подробный отчет по конкретной теме.
+
+**Пример промпта:**
+```
+Compile a comprehensive report on Global Warming, touching on its causes, effects, and mitigation strategies. Include recent research findings and statistics.
+```
+
+#### 6.2.2 BrandGPT - Анализ брендов
+
+**Категория:** Academics and Professional
+
+**Описание:** Оценивает эффективность бренда, рыночное положение и перспективы.
+
+**Пример промпта:**
+```
+Provide an in-depth analysis of the Coca-Cola brand, assessing its current market status, consumer perception, competitive positioning, and future outlook. Include potential strategies for growth.
+```
+
+#### 6.2.3 TravelGPT - Планирование путешествий
+
+**Категория:** Other
+
+**Описание:** Планирует детальное путешествие в выбранное место.
+
+**Пример промпта:**
+```
+Outline a detailed itinerary for a 7-day trip to Paris, including sightseeing recommendations, accommodation options, and local dining experiences.
+```
+
+#### 6.2.4 PlatformerGPT - Разработка игр
+
+**Категория:** Creative and Social
+
+**Описание:** Создает код для платформера с популярным персонажем.
+
+**Пример промпта:**
+```
+Develop a platformer game featuring the adventures of Mario in a mysterious realm.
+```
+
+#### 6.2.5 IndustryGPT - Анализ индустрии
+
+**Категория:** Academics and Professional
+
+**Описание:** Представляет всесторонний обзор индустрии с трендами и прогнозами.
+
+**Пример промпта:**
+```
+Conduct an in-depth examination of the ClimateTech industry, detailing its current market status, emerging trends, significant challenges, and opportunities. Make sure to include data and statistics, a list of major players, a forecast for the industry, and how current events or developments could influence it.
+```
+
+#### 6.2.6 ScraperGPT - Веб-скрапинг
+
+**Категория:** Other
+
+**Описание:** Извлекает и суммаризирует данные с выбранного веб-сайта.
+
+**Пример промпта:**
+```
+Write a program to scrape the IMDb website and summarize the top 10 trending movies, including their ratings, director names, and a brief synopsis.
+```
+
+#### 6.2.7 PostGPT - Социальные сети
+
+**Категория:** Creative and Social
+
+**Описание:** Создает привлекательные подписи и хештеги для соцсетей.
+
+**Пример промпта:**
+```
+Create an engaging caption and appropriate hashtags for a social media post celebrating a fun-filled Summer Vacation at the beach.
+```
+
+#### 6.2.8 EmailGPT - Написание email
+
+**Категория:** Academics and Professional
+
+**Описание:** Составляет четкое и детальное письмо.
+
+**Пример промпта:**
+```
+Compose a clear and succinct email to update the team about the progress of Project Alpha, discussing completed milestones, forthcoming tasks, and any challenges encountered.
+```
+
+#### 6.2.9 ResumeGPT - Создание резюме
+
+**Категория:** Academics and Professional
+
+**Описание:** Создает профессиональное резюме на основе карьеры и навыков.
+
+**Пример промпта:**
+```
+Develop a resume highlighting your skills and experiences in the Marketing field, paying particular attention to relevant projects, achievements, and any unique capabilities.
+```
+
+#### 6.2.10 NovelGPT - Написание романов
+
+**Категория:** Creative and Social
+
+**Описание:** Начинает писать роман в выбранном жанре.
+
+**Пример промпта:**
+```
+Begin writing a Fantasy novel set in a magical realm teeming with enchanting creatures, ancient prophecies, and epic quests.
+```
+
+#### 6.2.11 DietGPT - Планы питания
+
+**Категория:** Health and Fitness
+
+**Описание:** Создает персонализированный план питания.
+
+**Пример промпта:**
+```
+Create a Vegetarian diet plan for a week aimed at promoting weight loss and overall health. Include a shopping list, meal suggestions, and simple recipes.
+```
+
+#### 6.2.12 FitnessGPT - Тренировочные программы
+
+**Категория:** Health and Fitness
+
+**Описание:** Разрабатывает программу тренировок для ваших целей.
+
+**Пример промпта:**
+```
+Develop a 4-week workout regimen for Weight Loss that includes a balanced mix of cardio, strength training, and flexibility exercises. Include rest days and provide safety precautions.
+```
+
+#### 6.2.13 MarketingGPT - Маркетинговые стратегии
+
+**Категория:** Academics and Professional
+
+**Описание:** Разрабатывает комплексную маркетинговую стратегию.
+
+**Пример промпта:**
+```
+Develop a 6-month marketing plan for a Tech Startup. Include marketing objectives, target audience analysis, promotional strategies, budget allocation, timelines, and performance indicators.
+```
+
+#### 6.2.14 BudgetGPT - Планирование бюджета
+
+**Категория:** Academics and Professional
+
+**Описание:** Готовит личный или семейный бюджет.
+
+**Пример промпта:**
+```
+Create a detailed budget for a Family Vacation to Europe, including expenses for flights, accommodation, meals, sightseeing, shopping, and any contingencies.
+```
+
+#### 6.2.15 StudyGPT - Учебные планы
+
+**Категория:** Academics and Professional
+
+**Описание:** Создает расписание учебы для достижения академических целей.
+
+**Пример промпта:**
+```
+Draft a study schedule for Final Exams, including study times, subjects to be covered each day, revision days, and breaks for rest and relaxation.
+```
+
+#### 6.2.16 NewsGPT - Новостные статьи
+
+**Категория:** Other
+
+**Описание:** Пишет детальную новостную статью по выбранной теме.
+
+**Пример промпта:**
+```
+Write a detailed news article discussing recent Technology Advancements, including their implications for society and the economy.
+```
+
+#### 6.2.17 EventPlannerGPT - Планирование событий
+
+**Категория:** Other
+
+**Описание:** Организует детальное расписание для предстоящего события.
+
+**Пример промпта:**
+```
+Plan a detailed schedule for a Music Festival, including artist line-ups, set times, venue arrangements, and contingency plans.
+```
+
+#### 6.2.18 BlogGPT - Блог посты
+
+**Категория:** Creative and Social
+
+**Описание:** Пишет блог пост по выбранной теме.
+
+**Пример промпта:**
+```
+Write an engaging blog post about Healthy Living, discussing nutrition, exercise, mental health, and practical tips for maintaining a healthy lifestyle.
+```
+
+#### 6.2.19 AstroGPT - Астрономия
+
+**Категория:** Science and Technology
+
+**Описание:** Обсуждает астрономические явления, открытия и технологии.
+
+**Пример промпта:**
+```
+Delve into the latest discoveries about Black Holes. Cover their characteristics, theoretical underpinnings, related astronomical observations, and potential technological advancements driven by the research.
+```
+
+#### 6.2.20 ArtReviewGPT - Критика искусства
+
+**Категория:** Creative and Social
+
+**Описание:** Критикует произведение искусства, обсуждая стиль, контекст и влияние.
+
+**Пример промпта:**
+```
+Provide a thoughtful critique of Vincent van Gogh's 'Starry Night'. Discuss its artistic style, historical context, symbolism, and influence on later art movements.
+```
+
+---
+
+### 6.3 Example Agents (Примеры агентов)
+
+**Файл:** `next/src/components/console/ExampleAgents.tsx:21-31`
+
+**Назначение:** Три быстрых примера агентов, отображаемых пользователю для мгновенного старта.
+
+#### TravelGPT 🌴
+```
+Plan a detailed trip to Hawaii
+```
+
+#### CalculusGPT 📚
+```
+Create a study plan for an intro to Calculus exam
+```
+
+#### HustleGPT 🚀
+```
+Create a comprehensive report for how to scale a startup to 1000 customers
+```
+
+---
