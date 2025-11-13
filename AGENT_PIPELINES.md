@@ -733,3 +733,396 @@ OpenAI автоматически выбирает инструмент на о�
 `AnalyzeTaskWork.next()` возвращает `ExecuteTaskWork(task, analysis)`, который добавляется в очередь и выполняется следующим.
 
 ---
+
+## Пайплайн 3: EXECUTE - Выполнение задачи
+
+### Назначение
+
+Выполняет задачу используя выбранный инструмент (search, code, reason, image). Это основной рабочий пайплайн, где происходит фактическое получение результатов. Поддерживает потоковую передачу данных для real-time обновления UI.
+
+### Компоненты
+
+**Frontend:** `next/src/services/agent/agent-work/execute-task-work.ts`
+**Backend Endpoint:** `POST /api/agent/execute` (Server-Sent Events)
+**Backend Handler:** `platform/reworkd_platform/web/api/agent/agent_service/open_ai_agent_service.py:execute_task_agent()`
+**Промпты:** Зависит от инструмента (`code_prompt`, `execute_task_prompt`, `summarize_with_sources_prompt`)
+
+### Диаграмма общего потока
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                   ExecuteTaskWork.run()                          │
+└─────────────────────────────┬────────────────────────────────────┘
+                              │
+                              ▼
+          ┌────────────────────────────────────────┐
+          │  Create execution message              │
+          │  - status: "completed"                 │
+          │  - info: "Loading..."                  │
+          └──────────────┬─────────────────────────┘
+                         │
+                         ▼
+    ┌──────────────────────────────────────────────────────┐
+    │  api.executeTask() - STREAMING                       │
+    │                                                       │
+    │  HTTP POST /api/agent/execute                         │
+    │  Body: {                                              │
+    │    goal: string,                                      │
+    │    task: string,                                      │
+    │    analysis: { action, arg, reasoning },              │
+    │    model_settings                                     │
+    │  }                                                    │
+    │                                                       │
+    │  Response: Server-Sent Events (SSE)                   │
+    │  - Stream chunks of text                              │
+    └──────────────┬────────────────────────────────────────┘
+                   │
+                   ▼
+┌─────────────────────────────────────────────────────────────────┐
+│             Backend: execute_task_agent()                       │
+│                                                                 │
+│  1. Determine tool from analysis.action                         │
+│  2. Instantiate tool (SearchTool, CodeTool, etc.)               │
+│  3. Call tool.call(goal, task, arg, ...)                        │
+│  4. Stream response back to frontend                            │
+└────────────┬────────────────────────────────────────────────────┘
+             │
+             ├─────────┬─────────┬─────────┬─────────┐
+             │         │         │         │         │
+             ▼         ▼         ▼         ▼         ▼
+      ┌─────────┐ ┌──────┐ ┌────────┐ ┌───────┐ ┌──────┐
+      │ Search  │ │ Code │ │ Reason │ │ Image │ │ SID  │
+      │  Tool   │ │ Tool │ │  Tool  │ │ Tool  │ │ Tool │
+      └────┬────┘ └───┬──┘ └───┬────┘ └───┬───┘ └───┬──┘
+           │          │        │          │         │
+           └──────────┴────────┴──────────┴─────────┘
+                              │
+                              ▼
+                ┌──────────────────────────┐
+                │  Stream result chunks     │
+                │  back to frontend         │
+                └─────────────┬─────────────┘
+                              │
+                              ▼
+┌──────────────────────────────────────────────────────────────────┐
+│                 Frontend: Process stream                         │
+│                                                                  │
+│  For each chunk:                                                 │
+│    - Append to message.info                                      │
+│    - Update UI in real-time                                      │
+│                                                                  │
+│  On stream complete:                                             │
+│    - Set task.result = complete text                             │
+│    - Mark task status = "completed"                              │
+└──────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌──────────────────────────────────────────────────────────────────┐
+│                 ExecuteTaskWork.conclude()                       │
+│                                                                  │
+│  Return: next() = undefined (not chaining to CREATE)             │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### Выполнение по типам инструментов
+
+#### 3.1 Search Tool - Поиск в Google
+
+**Поток данных:**
+
+```
+User Task: "What are the main causes of Global Warming?"
+    ↓
+Analysis.arg: "What are the main causes of Global Warming scientific research 2024"
+    ↓
+┌─────────────────────────────────────────────────────────┐
+│  1. SearchTool.call(goal, task, arg)                    │
+│                                                          │
+│  2. Call Serper API                                      │
+│     - POST https://google.serper.dev/search              │
+│     - Body: { q: arg }                                   │
+│                                                          │
+│  3. Extract snippets from response:                      │
+│     - answerBox (if exists)                              │
+│     - Top 5 organic results                              │
+│     - Format: "URL: ...\nContent: ..."                   │
+│                                                          │
+│  4. Build context string from snippets                   │
+│                                                          │
+│  5. Use summarize_with_sources_prompt:                   │
+│     - LLM: Summarize snippets                            │
+│     - Add in-line citations                              │
+│     - Stream response                                    │
+└─────────────────────────────────────────────────────────┘
+```
+
+**Промпт (summarize_with_sources_prompt):**
+```
+You have access to the following pages from a google search: "{snippets}".
+Answer the query: "{query}".
+
+Return a detailed response formatted in markdown with in-line links.
+Cite your sources.
+Do not make anything up! Only use provided information.
+
+If no clear answer, say "I'm sorry I couldn't find an answer to that question."
+```
+
+**Пример вывода:**
+```markdown
+The main causes of Global Warming include:
+
+1. **Greenhouse Gas Emissions** - CO2 and methane from fossil fuels ([source](https://...))
+2. **Deforestation** - Reduces CO2 absorption ([source](https://...))
+3. **Industrial Processes** - Release of various pollutants ([source](https://...))
+
+Recent studies show that human activities account for 95% of warming ([source](https://...)).
+```
+
+---
+
+#### 3.2 Code Tool - Написание кода
+
+**Поток данных:**
+
+```
+User Task: "Write a Python function to calculate Fibonacci numbers"
+    ↓
+Analysis.arg: "Python function to calculate Fibonacci numbers using recursion and memoization"
+    ↓
+┌─────────────────────────────────────────────────────────┐
+│  1. CodeTool.call(goal, task, arg)                      │
+│                                                          │
+│  2. Use code_prompt template:                            │
+│     - Persona: "world-class software engineer"           │
+│     - Goal: {goal}                                       │
+│     - Task: {arg}                                        │
+│     - Language: {language}                               │
+│                                                          │
+│  3. Call OpenAI with streaming=True                      │
+│                                                          │
+│  4. Stream code response                                 │
+│     - Code in English                                    │
+│     - Comments in user's language                        │
+│     - Markdown formatted with triple backticks           │
+└─────────────────────────────────────────────────────────┘
+```
+
+**Промпт (code_prompt):**
+```
+You are a world-class software engineer called AgentGPT.
+You answer in the "{language}" language.
+
+High level goal: {goal}
+Write code to accomplish: {task}
+
+Respond with well thought out, understandable, and well documented code.
+Code in English, comments in "{language}".
+Use markdown with triple backticks.
+Ensure cross-platform support.
+```
+
+**Пример вывода:**
+````markdown
+Here's a Python function to calculate Fibonacci numbers with memoization:
+
+```python
+def fibonacci(n, memo={}):
+    """
+    Calculate the nth Fibonacci number using memoization.
+
+    Args:
+        n (int): The position in Fibonacci sequence
+        memo (dict): Cache for previously calculated values
+
+    Returns:
+        int: The nth Fibonacci number
+    """
+    if n in memo:
+        return memo[n]
+
+    if n <= 1:
+        return n
+
+    memo[n] = fibonacci(n-1, memo) + fibonacci(n-2, memo)
+    return memo[n]
+
+# Example usage
+print(fibonacci(10))  # Output: 55
+```
+
+This implementation uses memoization to avoid redundant calculations...
+````
+
+---
+
+#### 3.3 Reason Tool - Логическое рассуждение
+
+**Поток данных:**
+
+```
+User Task: "Compare React and Vue.js for a startup project"
+    ↓
+Analysis.arg: "Compare React and Vue.js advantages and disadvantages for startup"
+    ↓
+┌─────────────────────────────────────────────────────────┐
+│  1. ReasonTool.call(goal, task, arg)                    │
+│                                                          │
+│  2. Use execute_task_prompt template:                    │
+│     - Goal: {goal}                                       │
+│     - Task: {arg}                                        │
+│     - Language: {language}                               │
+│                                                          │
+│  3. Call OpenAI with streaming=True                      │
+│     - Model uses internal knowledge                      │
+│     - No external tools/APIs                             │
+│                                                          │
+│  4. Stream reasoning response                            │
+└─────────────────────────────────────────────────────────┘
+```
+
+**Промпт (execute_task_prompt):**
+```
+You are AgentGPT. You answer in the "{language}" language.
+You are autonomous task execution AI.
+
+You have the following objective: {goal}
+You have the following task: {task}
+
+Execute the task based on your knowledge and respond.
+Be as specific as possible and provide all information.
+```
+
+**Пример вывода:**
+```markdown
+**Comparing React vs Vue.js for a Startup:**
+
+**React:**
+Pros:
+- Larger ecosystem and community
+- Better for large-scale applications
+- More job opportunities for hiring
+- Backed by Facebook/Meta
+
+Cons:
+- Steeper learning curve
+- More boilerplate code
+- Decision fatigue (many ways to do things)
+
+**Vue.js:**
+Pros:
+- Easier to learn and quick to start
+- Better documentation
+- Less code for same functionality
+- Great for small to medium projects
+
+Cons:
+- Smaller ecosystem
+- Fewer developers available
+- Less corporate backing
+
+**Recommendation for Startups:**
+Vue.js is better for MVPs and quick prototyping. React is better if you need to scale quickly or hire easily.
+```
+
+---
+
+#### 3.4 Image Tool - Генерация изображений
+
+**Поток данных:**
+
+```
+User Task: "Generate an image of a futuristic city"
+    ↓
+Analysis.arg: "A futuristic city with flying cars, neon lights, cyberpunk style, detailed architecture, night scene"
+    ↓
+┌─────────────────────────────────────────────────────────┐
+│  1. ImageTool.call(goal, task, arg)                     │
+│                                                          │
+│  2. Call DALL-E API                                      │
+│     - Endpoint: /v1/images/generations                   │
+│     - Prompt: {arg}                                      │
+│     - Size: 512x512                                      │
+│                                                          │
+│  3. Receive image URL                                    │
+│                                                          │
+│  4. Return markdown with image                           │
+│     - ![Image]({url})                                    │
+└─────────────────────────────────────────────────────────┘
+```
+
+**Пример вывода:**
+```markdown
+![Generated futuristic city](https://oaidalleapiprodscus.blob.core.windows.net/...)
+
+I've generated an image of a futuristic city with cyberpunk aesthetics, featuring flying cars and neon-lit architecture.
+```
+
+---
+
+### Потоковая передача (Server-Sent Events)
+
+#### Backend Implementation
+
+```python
+async def execute_task_agent(
+    self,
+    goal: str,
+    task: str,
+    analysis: Analysis,
+    model_settings: ModelSettings,
+    language: str
+) -> AsyncIterator[str]:
+    # 1. Получить инструмент
+    tool = get_tool_from_analysis(analysis, model_settings, language)
+
+    # 2. Вызвать инструмент (streaming)
+    async for chunk in tool.call(goal, task, analysis.arg):
+        yield chunk  # Отправить chunk клиенту
+```
+
+#### Frontend Stream Processing
+
+```typescript
+async run() {
+  const stream = this.api.executeTask(
+    this.model.goal,
+    this.task.value,
+    this.analysis
+  );
+
+  let fullText = "";
+
+  for await (const chunk of stream) {
+    fullText += chunk;
+    this.executionMessage.info = fullText;  // Real-time update
+  }
+
+  this.task.result = fullText;
+  this.task.status = "completed";
+}
+```
+
+### Обработка ошибок
+
+```typescript
+// Retryable errors
+- OpenAI rate limits (429)
+- Network timeouts
+- Service temporarily unavailable (503)
+  → Retry after 2 seconds
+
+// Non-retryable errors
+- Invalid API key (401)
+- Quota exceeded (402)
+- Model not found (404)
+  → Stop agent immediately
+```
+
+### Следующий шаг
+
+`ExecuteTaskWork.next()` возвращает `undefined`. Основной цикл автоматически берет следующую задачу из очереди и создает для нее `AnalyzeTaskWork`.
+
+**Примечание:** В коде существует `CreateTaskWork`, но он **не** автоматически вызывается после Execute. Это означает, что новые задачи в текущей реализации не создаются динамически на основе результатов.
+
+---
