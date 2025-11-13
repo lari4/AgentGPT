@@ -911,3 +911,147 @@ Create a comprehensive report for how to scale a startup to 1000 customers
 ```
 
 ---
+
+## 7. Вспомогательные инструменты
+
+Утилиты и инструкции для форматирования вывода и работы с OpenAI функциями.
+
+### 7.1 Task Output Format Instructions (Инструкции форматирования задач)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/task_output_parser.py:31-38`
+
+**Назначение:** Определяет формат вывода для создания задач. Используется парсером для извлечения списка задач из ответа LLM.
+
+**Инструкции форматирования:**
+
+```python
+def get_format_instructions(self) -> str:
+    return """
+    The response should be a JSON array of strings. Example:
+
+    ["Search the web for NBA news", "Write some code to build a web scraper"]
+
+    This should be parsable by json.loads()
+    """
+```
+
+**Ключевые особенности:**
+- Формат: JSON массив строк
+- Должен быть парсируемым через `json.loads()`
+- Используется в `start_goal_prompt` и других промптах создания задач
+- Автоматическая фильтрация дубликатов и завершенных задач
+
+---
+
+### 7.2 OpenAI Function Descriptions (Описания функций OpenAI)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/tools/open_ai_function.py:28-42`
+
+**Назначение:** Определяет параметры для вызова функций OpenAI. Используется для передачи контекста и аргументов инструментам.
+
+**Описания параметров:**
+
+```python
+# Reasoning Parameter Description
+"Reasoning is how the task will be accomplished with the current function. Detail your overall plan along with any concerns you have. Ensure this reasoning value is in the user defined language"
+
+# Argument Parameter Description
+# Uses tool-specific arg_description from each tool
+```
+
+**Структура OpenAI функции:**
+
+```python
+{
+    "name": tool_name,
+    "description": tool.description,
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "reasoning": {
+                "type": "string",
+                "description": reasoning_description
+            },
+            "arg": {
+                "type": "string",
+                "description": tool.arg_description
+            }
+        },
+        "required": ["reasoning", "arg"]
+    }
+}
+```
+
+**Ключевые особенности:**
+- Все функции требуют параметр `reasoning` (обоснование)
+- Параметр `arg` специфичен для каждого инструмента
+- Reasoning должен быть на языке пользователя
+- Используется для вызова инструментов через OpenAI Function Calling API
+
+---
+
+### 7.3 Tool Descriptions Summary (Сводка описаний инструментов)
+
+**Файлы:** `platform/reworkd_platform/web/api/agent/tools/*.py`
+
+**Назначение:** Краткая сводка всех доступных инструментов агента и их описаний.
+
+#### Инструменты действия:
+
+```python
+# Search Tool
+description = "Search Google for short up to date searches for simple questions about public information news and people."
+
+# Code Tool
+description = "Should only be used to write code, refactor code, fix code bugs, and explain programming concepts."
+
+# Reason Tool
+description = "Reason about task via existing information or understanding. Make decisions / selections from options."
+
+# Conclude Tool
+description = "Use when there is nothing else to do. The task has been concluded."
+
+# Image Tool
+description = "Used to sketch, draw, or generate an image."
+
+# Wikipedia Tool
+description = "Search Wikipedia for information about historical people, companies, events, places or research. This should be used over search for broad overviews of specific nouns."
+
+# SID Tool
+description = "Find private information by searching through notion, email and google drive. Should be used when questions refer to personal information."
+```
+
+**Ключевые особенности:**
+- Каждый инструмент имеет краткое описание (для LLM)
+- Публичное описание (для UI пользователя)
+- Описание аргументов (для понимания входных данных)
+- Используется в `analyze_task_prompt` для выбора инструмента
+
+---
+
+## Заключение
+
+Система промптов AgentGPT построена на принципах:
+
+1. **Модульность** - каждый промпт имеет четкую ответственность
+2. **Многоязычность** - поддержка переменной `language` во всех промптах
+3. **Предотвращение галлюцинаций** - акцент на использование только предоставленной информации
+4. **Структурированность** - JSON и Markdown форматы для парсинга
+5. **Plan-and-Solve** - методология планирования и решения задач
+
+**Общий workflow:**
+1. Start Goal Prompt → создает начальные поисковые запросы
+2. Analyze Task Prompt → выбирает инструмент для задачи
+3. Execute (Code/Reason/Search) → выполняет задачу
+4. Create Tasks Prompt → создает новые задачи на основе результата
+5. Summarize Prompt → объединяет результаты в финальный документ
+6. Conclude Tool → завершает работу агента
+
+Все промпты работают вместе для создания автономного AI агента, способного решать сложные многошаговые задачи.
+
+---
+
+**Автор документации:** AgentGPT Documentation Bot
+**Дата создания:** 2025
+**Версия:** 1.0
+
