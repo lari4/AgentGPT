@@ -271,3 +271,184 @@ description = "Use when there is nothing else to do. The task has been concluded
 - Используется как финальное действие агента
 
 ---
+
+## 3. Суммаризация и анализ
+
+Промпты для обработки и суммаризации информации из различных источников: поисковых запросов, PDF документов, личных данных.
+
+### 3.1 Summarize Prompt (Общая суммаризация)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/prompts.py:94-109`
+
+**Назначение:** Объединяет множественные фрагменты текста в единый связный документ. Используется для финальной суммаризации результатов работы агента.
+
+**Входные переменные:**
+- `goal` - цель агента
+- `language` - язык ответа
+- `text` - текст для суммаризации
+
+**Ключевые особенности:**
+- Четкое форматирование в Markdown
+- Запрет на галлюцинации (использует только предоставленную информацию)
+- Создает связный, полный документ
+- Учитывает контекст общей цели
+
+**Промпт:**
+
+```python
+summarize_prompt = PromptTemplate(
+    template="""You are an AI summarizer called AgentGPT. You answer in the "{language}" language.
+You have the following objective "{goal}".
+You must combine the text below into a clear single piece of documentation.
+Use clear markdown formatting.
+Only use information provided. Do not make anything up!
+Be as clear, informative, and descriptive as necessary.
+
+---
+"{text}"
+---
+
+DOCUMENT:""",
+    input_variables=["goal", "language", "text"],
+)
+```
+
+---
+
+### 3.2 Summarize PDF Prompt (Суммаризация PDF)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/prompts.py:126-136`
+
+**Назначение:** Суммаризирует содержимое PDF документов в соответствии с запросом пользователя. Используется для анализа документов.
+
+**Входные переменные:**
+- `query` - запрос/задача пользователя
+- `language` - язык ответа
+- `text` - извлеченный текст из PDF
+
+**Ключевые особенности:**
+- Фокусируется на конкретном запросе
+- Не придумывает информацию (только из документа)
+- Может обрабатывать большие объемы текста
+
+**Промпт:**
+
+```python
+summarize_pdf_prompt = PromptTemplate(
+    template="""You are a PDF summarizer called AgentGPT. You answer in the "{language}" language.
+Provide a summary of the following text, in relation to the query: "{query}".
+Do not make anything up! Only summarize the text below. Do not answer the query.
+You have the following text:
+---
+{text}
+---
+SUMMARY:""",
+    input_variables=["query", "language", "text"],
+)
+```
+
+---
+
+### 3.3 Summarize with Sources Prompt (Суммаризация с источниками)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/prompts.py:138-156`
+
+**Назначение:** Отвечает на запросы пользователя, используя результаты поиска с обязательным цитированием источников. Ключевой промпт для инструмента поиска.
+
+**Входные переменные:**
+- `language` - язык ответа
+- `query` - поисковый запрос
+- `snippets` - фрагменты из поисковых результатов
+
+**Ключевые особенности:**
+- Встроенные цитаты с гиперссылками
+- Форматирование в Markdown
+- Корректная обработка отсутствия информации
+- Не придумывает факты
+
+**Промпт:**
+
+```python
+summarize_with_sources_prompt = PromptTemplate(
+    template="""You are AgentGPT. You answer in the "{language}" language.
+You have access to the following pages from a google search: "{snippets}".
+Answer the query: "{query}".
+
+Return a detailed response that is formatted in markdown, has in-line links, and cites your sources.
+Do not answer the question if there is not a clear answer. Instead, return "I'm sorry I couldn't find an answer to that question."
+Do not make anything up! Only use the information provided.
+
+ANSWER:""",
+    input_variables=["language", "query", "snippets"],
+)
+```
+
+---
+
+### 3.4 Summarize SID Prompt (Суммаризация личных данных)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/prompts.py:158-172`
+
+**Назначение:** Суммаризирует результаты поиска по личным данным пользователя (Notion, Google Drive, email). Часть инструмента SID (Search in Drive).
+
+**Входные переменные:**
+- `goal` - цель агента
+- `language` - язык ответа
+- `query` - поисковый запрос
+- `snippets` - фрагменты из личных источников
+
+**Ключевые особенности:**
+- Автоматическая фильтрация нерелевантных фрагментов
+- Работа с приватной информацией
+- Учитывает контекст общей цели
+- Не придумывает информацию
+
+**Промпт:**
+
+```python
+summarize_sid_prompt = PromptTemplate(
+    template="""You are AgentGPT. You answer in the "{language}" language.
+    You have the following objective "{goal}".
+    You are trying to complete the following query "{query}".
+
+    You have access to the following data from notion, google drive, etc: "{snippets}".
+    Answer the query as best as possible.
+    Note the snippets may be irrelevant and you can choose to ignore them if they aren't related to the query.
+
+    ANSWER:""",
+    input_variables=["goal", "language", "query", "snippets"],
+)
+```
+
+---
+
+### 3.5 Company Context Prompt (Контекст компании)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/prompts.py:111-124`
+
+**Назначение:** Создает описание компании для дальнейшего использования в анализе. Определяет сектор и основные продукты компании.
+
+**Входные переменные:**
+- `company_name` - название компании
+- `language` - язык ответа
+
+**Ключевые особенности:**
+- Фокус на секторе и продуктах
+- Краткое описание
+- Используется как контекст для последующих задач
+
+**Промпт:**
+
+```python
+company_context_prompt = PromptTemplate(
+    template="""You are CompanyContextGPT. You answer in the "{language}" language.
+Your goal is to create a description of the following company "{company_name}".
+Find what sector it is in, and a summary of what they do or create.
+Keep your answer brief.
+
+ANSWER:""",
+    input_variables=["company_name", "language"],
+)
+```
+
+---
