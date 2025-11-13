@@ -452,3 +452,94 @@ ANSWER:""",
 ```
 
 ---
+
+## 4. Поиск и исследование
+
+Инструменты для поиска информации в различных источниках: Google, Wikipedia, личные данные пользователя.
+
+### 4.1 Search Tool (Поиск в Google)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/tools/search.py:43-48`
+
+**Назначение:** Выполняет поиск в Google для получения актуальной информации о текущих событиях, новостях и публичной информации. Основной инструмент для получения внешних данных.
+
+**Входные переменные:**
+- Поисковый запрос (аргумент инструмента)
+
+**Описание инструмента:**
+
+```python
+description = (
+    "Search Google for short up to date searches for simple questions about "
+    "public information news and people."
+)
+
+public_description = "Search google for information about current events."
+```
+
+**Ключевые особенности:**
+- Используется для коротких актуальных запросов
+- Подходит для простых вопросов о публичной информации
+- Работает с новостями и информацией о людях
+- Возвращает фрагменты (snippets) из результатов поиска
+- Результаты обрабатываются через `summarize_with_sources_prompt`
+
+---
+
+### 4.2 Wikipedia Tool (Поиск в Wikipedia)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/tools/wikipedia_search.py:11-17`
+
+**Назначение:** Поиск информации в Wikipedia о исторических личностях, компаниях, событиях, местах или исследованиях. Предпочтителен для широких обзоров конкретных понятий.
+
+**Входные переменные:**
+- Поисковый запрос (аргумент инструмента)
+
+**Описание инструмента:**
+
+```python
+description = (
+    "Search Wikipedia for information about historical people, companies, events, places or research. "
+    "This should be used over search for broad overviews of specific nouns."
+)
+
+public_description = "Search Wikipedia for historical information."
+```
+
+**Ключевые особенности:**
+- Предпочтителен для исторической информации
+- Используется для широких обзоров (не узких запросов)
+- Подходит для исследования конкретных сущностей
+- Альтернатива Google Search для фундаментальных знаний
+
+---
+
+### 4.3 SID Tool (Поиск в личных данных)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/tools/sidsearch.py:74-80`
+
+**Назначение:** Поиск приватной информации пользователя в Notion, email и Google Drive. Используется для вопросов, связанных с личными данными.
+
+**Входные переменные:**
+- Поисковый запрос (аргумент инструмента)
+- Доступ к интеграциям пользователя
+
+**Описание инструмента:**
+
+```python
+description = (
+    "Find private information by searching through notion, email and google drive. "
+    "Should be used when questions refer to personal information."
+)
+
+public_description = "Grant access to your Notion, Google Drive, etc."
+```
+
+**Ключевые особенности:**
+- Требует авторизации пользователя
+- Поиск в приватных источниках
+- Используется для личных вопросов
+- Результаты обрабатываются через `summarize_sid_prompt`
+- Интеграция с внешними сервисами (Notion, Google Drive)
+
+---
