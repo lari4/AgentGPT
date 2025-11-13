@@ -181,3 +181,238 @@ async run() {
 ```
 
 ---
+
+## Пайплайн 1: START - Создание начальных задач
+
+### Назначение
+
+Преобразует цель пользователя в список начальных поисковых запросов. Это первый шаг в работе агента, где происходит декомпозиция высокоуровневой цели на конкретные задачи.
+
+### Компоненты
+
+**Frontend:** `next/src/services/agent/agent-work/start-task-work.ts`
+**Backend Endpoint:** `POST /api/agent/start`
+**Backend Handler:** `platform/reworkd_platform/web/api/agent/agent_service/open_ai_agent_service.py:start_goal_agent()`
+**Промпт:** `start_goal_prompt` (см. PROMPTS_DOCUMENTATION.md)
+
+### Диаграмма потока
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                      StartGoalWork.run()                         │
+└─────────────────────────────┬────────────────────────────────────┘
+                              │
+                              ▼
+                    ┌──────────────────┐
+                    │  Send "Thinking" │
+                    │  message to UI   │
+                    └─────────┬────────┘
+                              │
+                              ▼
+           ┌──────────────────────────────────────────┐
+           │  api.getInitialTasks(goal, language)     │
+           │                                           │
+           │  HTTP POST /api/agent/start               │
+           │  Body: {                                  │
+           │    goal: string,                          │
+           │    language: string,                      │
+           │    model_settings: ModelSettings          │
+           │  }                                        │
+           └─────────────────┬─────────────────────────┘
+                             │
+                             ▼
+┌─────────────────────────────────────────────────────────────────┐
+│               Backend: start_goal_agent()                       │
+│                                                                 │
+│  1. Build LangChain with start_goal_prompt                      │
+│  2. Inject variables: {goal, language}                          │
+│  3. Call OpenAI (model: gpt-3.5-turbo or gpt-4)                 │
+│  4. Parse JSON response with TaskOutputParser                   │
+│  5. Return array of task strings                                │
+└─────────────────────────────┬───────────────────────────────────┘
+                              │
+                              ▼
+                    ┌──────────────────┐
+                    │ Return Response: │
+                    │ {                │
+                    │   newTasks: [],  │
+                    │   run_id: uuid   │
+                    │ }                │
+                    └─────────┬────────┘
+                              │
+                              ▼
+┌──────────────────────────────────────────────────────────────────┐
+│                  StartGoalWork.conclude()                        │
+│                                                                  │
+│  For each task in newTasks:                                      │
+│    1. Create task message (status: "started")                    │
+│    2. Add to model.addMessage(taskMessage)                       │
+│    3. Create Task object                                         │
+│    4. Add to model.addTask(task)                                 │
+│                                                                  │
+│  Return: next() = undefined (не создает следующую Work)          │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### Детальный поток данных
+
+#### Входные данные
+
+```typescript
+interface StartGoalInput {
+  goal: string;           // "Create a comprehensive report on AI trends"
+  language: string;       // "English" | "Russian" | etc.
+  model_settings: {
+    model: string;        // "gpt-3.5-turbo" | "gpt-4"
+    temperature: number;  // 0.0 - 1.0
+    max_tokens: number;   // 500 (default)
+  }
+}
+```
+
+#### Промпт (упрощенная версия)
+
+```
+You are a task creation AI called AgentGPT.
+You have the following objective: "{goal}".
+
+Create a list of search queries needed to accomplish this goal.
+Max 5 queries for simple questions, max 2 for complex questions.
+Use Plan-and-Solve prompting strategy.
+
+Examples:
+- "Who is the NBA president?" → ["Who is the current president of the NBA?"]
+- "Analyze Coca-Cola" → ["What are pros/cons of Coca-Cola?", "What are Coca-Cola's financials?"]
+
+Return as JSON array: ["query 1", "query 2", ...]
+```
+
+#### Обработка на Backend
+
+```python
+def start_goal_agent(
+    self, goal: str, model_settings: ModelSettings, language: str
+) -> List[str]:
+    # 1. Создаем цепочку LangChain
+    chain = LLMChain(
+        llm=self._create_llm(model_settings, streaming=False),
+        prompt=start_goal_prompt,
+        output_parser=TaskOutputParser(completed_tasks=[]),
+    )
+
+    # 2. Выполняем цепочку
+    try:
+        result = chain.run({
+            "goal": goal,
+            "language": language
+        })
+        return result  # List[str]
+    except Exception as e:
+        return []  # На случай ошибки парсинга
+```
+
+#### TaskOutputParser
+
+```python
+class TaskOutputParser(BaseOutputParser[List[str]]):
+    def parse(self, text: str) -> List[str]:
+        # Извлекает JSON массив из текста
+        # Пример текста: 'Here are the queries:\n["query 1", "query 2"]'
+
+        array_str = extract_array(text)  # Regex для поиска JSON
+        # Возвращает: ["query 1", "query 2"]
+
+        # Фильтрует и очищает задачи
+        tasks = [remove_prefix(task) for task in array_str]
+        return tasks
+```
+
+#### Выходные данные
+
+```typescript
+interface StartGoalOutput {
+  newTasks: string[];  // ["Search for AI trends 2024", "Find major AI companies"]
+  run_id: string;      // "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+#### Обновление состояния (conclude)
+
+```typescript
+async conclude() {
+  const tasks = await this.tasksPromise;
+
+  for (const task of tasks.newTasks) {
+    // Создать сообщение задачи
+    const taskMessage = createTaskMessage(task);
+    this.model.addMessage(taskMessage);
+
+    // Создать объект задачи
+    const taskObj: Task = {
+      id: generateId(),
+      type: "task",
+      value: task,
+      status: "started",
+      result: ""
+    };
+    this.model.addTask(taskObj);
+  }
+}
+```
+
+### Пример выполнения
+
+**Вход:**
+```json
+{
+  "goal": "Create a comprehensive report on Global Warming",
+  "language": "English",
+  "model_settings": {
+    "model": "gpt-3.5-turbo",
+    "temperature": 0.9,
+    "max_tokens": 500
+  }
+}
+```
+
+**Промпт для LLM:**
+```
+You are a task creation AI called AgentGPT. You answer in the "English" language.
+You have the following objective "Create a comprehensive report on Global Warming".
+Create a list of search queries that would be needed to accomplish this goal...
+```
+
+**Ответ LLM:**
+```json
+[
+  "What are the main causes of Global Warming?",
+  "What are the effects of Global Warming on the environment?",
+  "What are current mitigation strategies for Global Warming?",
+  "What are recent research findings on Global Warming?",
+  "What are Global Warming statistics for 2024?"
+]
+```
+
+**Выход:**
+```json
+{
+  "newTasks": [
+    "What are the main causes of Global Warming?",
+    "What are the effects of Global Warming on the environment?",
+    "What are current mitigation strategies for Global Warming?",
+    "What are recent research findings on Global Warming?",
+    "What are Global Warming statistics for 2024?"
+  ],
+  "run_id": "abc123"
+}
+```
+
+**Результат в UI:**
+- 5 новых задач со статусом "started"
+- Агент готов к следующему шагу: ANALYZE первой задачи
+
+### Следующий шаг
+
+`StartGoalWork.next()` возвращает `undefined`, поэтому основной цикл автоматически создает `AnalyzeTaskWork` для первой задачи из списка.
+
+---
