@@ -1126,3 +1126,567 @@ async run() {
 **Примечание:** В коде существует `CreateTaskWork`, но он **не** автоматически вызывается после Execute. Это означает, что новые задачи в текущей реализации не создаются динамически на основе результатов.
 
 ---
+
+## Пайплайн 4: CREATE - Создание новых задач
+
+### Назначение
+
+Создает новую задачу на основе результата выполнения предыдущей задачи. В текущей реализации **не используется автоматически**, но код существует для возможного использования.
+
+### Компоненты
+
+**Frontend:** `next/src/services/agent/agent-work/create-task-work.ts`
+**Backend Endpoint:** `POST /api/agent/create`
+**Backend Handler:** `create_tasks_agent()`
+**Промпт:** `create_tasks_prompt`
+
+### Краткий поток
+
+```
+Результат задачи → Анализ текущего прогресса → Создание 1 новой задачи (или ничего)
+```
+
+**Промпт:**
+```
+You have objective: {goal}
+Incomplete tasks: {tasks}
+Last completed: {lastTask}
+Result: {result}
+
+Create a single new task to progress toward the goal.
+If goal reached, return nothing.
+```
+
+**Вход:** `{goal, tasks, lastTask, result, completed_tasks}`
+**Выход:** `{newTasks: [string]}` (0 or 1 task)
+
+---
+
+## Пайплайн 5: SUMMARIZE - Суммаризация результатов
+
+### Назначение
+
+Объединяет все результаты выполненных задач в единый связный документ. Вызывается **вручную пользователем**, не автоматически.
+
+### Компоненты
+
+**Frontend:** `next/src/services/agent/agent-work/summarize-work.ts`
+**Backend Endpoint:** `POST /api/agent/summarize` (streaming)
+**Backend Handler:** `summarize_task_agent()`
+**Промпт:** `summarize_prompt`
+
+### Диаграмма потока
+
+```
+┌────────────────────────────────────────────────┐
+│  User clicks "Summarize" button               │
+└──────────────────┬─────────────────────────────┘
+                   │
+                   ▼
+┌────────────────────────────────────────────────┐
+│  Collect all completed task.result values      │
+│  - task1.result                                │
+│  - task2.result                                │
+│  - task3.result                                │
+│  ...                                           │
+└──────────────────┬─────────────────────────────┘
+                   │
+                   ▼
+┌────────────────────────────────────────────────┐
+│  api.summarize(goal, results)                  │
+│  - Streaming endpoint                          │
+│  - Model: gpt-3.5-turbo-16k                    │
+│  - Max tokens: 8000                            │
+│  - Truncate results to 7000 tokens             │
+└──────────────────┬─────────────────────────────┘
+                   │
+                   ▼
+┌────────────────────────────────────────────────┐
+│  Backend: summarize_task_agent()               │
+│                                                │
+│  Prompt: "Combine this text into cohesive     │
+│           document: {text}"                    │
+│                                                │
+│  Stream markdown summary                       │
+└──────────────────┬─────────────────────────────┘
+                   │
+                   ▼
+┌────────────────────────────────────────────────┐
+│  Frontend: Display streamed summary            │
+│  - Real-time markdown rendering                │
+│  - Final summary shown to user                 │
+└────────────────────────────────────────────────┘
+```
+
+**Ключевые особенности:**
+- Модель: `gpt-3.5-turbo-16k` (поддержка длинных контекстов)
+- Токенизация: Truncate на 7000 токенов
+- Форматирование: Markdown
+- Запрет галлюцинаций: "Do not make anything up"
+
+**Пример вывода:**
+```markdown
+# Comprehensive Report on Global Warming
+
+## Introduction
+Global warming is caused primarily by greenhouse gas emissions...
+
+## Main Causes
+1. Fossil fuel combustion...
+2. Deforestation...
+
+## Effects
+Climate change impacts include...
+
+## Mitigation Strategies
+...
+```
+
+---
+
+## Пайплайн 6: CHAT - Интерактивное общение
+
+### Назначение
+
+Позволяет пользователю задавать вопросы о результатах выполненных задач. Использует все `task.result` как контекст для ответов.
+
+### Компоненты
+
+**Frontend:** `next/src/services/agent/agent-work/chat-work.ts`
+**Backend Endpoint:** `POST /api/agent/chat` (streaming)
+**Backend Handler:** `chat()`
+**Промпт:** `chat_prompt`
+
+### Диаграмма потока
+
+```
+┌────────────────────────────────────────────────┐
+│  User sends message in chat                    │
+│  "What were the main findings about X?"        │
+└──────────────────┬─────────────────────────────┘
+                   │
+                   ▼
+┌────────────────────────────────────────────────┐
+│  Collect all task results as context           │
+│  results = [task1.result, task2.result, ...]   │
+└──────────────────┬─────────────────────────────┘
+                   │
+                   ▼
+┌────────────────────────────────────────────────┐
+│  api.chat(message, results)                    │
+│  - Streaming endpoint                          │
+│  - Model: gpt-3.5-turbo-16k                    │
+└──────────────────┬─────────────────────────────┘
+                   │
+                   ▼
+┌────────────────────────────────────────────────┐
+│  Backend: Build chat conversation              │
+│                                                │
+│  Messages:                                     │
+│  1. SystemMessage(chat_prompt)                 │
+│  2. HumanMessage(result1)                      │
+│  3. HumanMessage(result2)                      │
+│  ...                                           │
+│  N. HumanMessage(user_message)                 │
+│                                                │
+│  Stream response                               │
+└──────────────────┬─────────────────────────────┘
+                   │
+                   ▼
+┌────────────────────────────────────────────────┐
+│  Frontend: Display response                    │
+│  - Real-time streaming                         │
+│  - Chat UI with message history                │
+└────────────────────────────────────────────────┘
+```
+
+**Системный промпт:**
+```
+You are a helpful AI Assistant called AgentGPT.
+Provide responses based on conversation history.
+Use ONLY the information provided.
+Do not make anything up.
+If no information available, say "I do not have any information on this".
+```
+
+**Пример:**
+```
+User: "What were the main causes of Global Warming mentioned?"
+
+AI Response: "Based on the information gathered, the main causes mentioned were:
+1. Greenhouse gas emissions from fossil fuels
+2. Deforestation
+3. Industrial processes
+These findings were from multiple sources cited in the research."
+```
+
+---
+
+## Пути выполнения
+
+### Path 1: Standard Execution (Стандартное выполнение)
+
+Наиболее типичный сценарий использования агента.
+
+```
+User enters goal: "Create a comprehensive report on AI trends in 2024"
+         │
+         ▼
+    ┌────────┐
+    │ START  │ Create 5 initial tasks
+    └────┬───┘
+         │
+         ▼
+    ┌─────────┐
+    │ ANALYZE │ Task 1: "Search for AI trends 2024"
+    └────┬────┘   → Selected tool: search
+         │
+         ▼
+    ┌─────────┐
+    │ EXECUTE │ Search Google, get results, summarize
+    └────┬────┘   Result: "AI trends include LLMs, GPT-4, ..."
+         │
+         ▼
+    ┌─────────┐
+    │ ANALYZE │ Task 2: "Search for major AI companies"
+    └────┬────┘   → Selected tool: search
+         │
+         ▼
+    ┌─────────┐
+    │ EXECUTE │ Search and summarize
+    └────┬────┘
+         │
+         ▼
+        ...
+         │
+         ▼
+    All tasks completed
+         │
+         ▼
+    Agent stops
+```
+
+**Workflow:**
+1. START creates N tasks (1-5)
+2. For each task: ANALYZE → EXECUTE
+3. Loop until all tasks completed
+4. Stop
+
+---
+
+### Path 2: With Summarization (С суммаризацией)
+
+Пользователь запрашивает финальный отчет после выполнения всех задач.
+
+```
+Standard Execution (Path 1)
+         │
+         ▼
+    All tasks completed
+         │
+         ▼
+    ┌────────────┐
+    │ User clicks│
+    │ Summarize  │
+    └─────┬──────┘
+          │
+          ▼
+    ┌───────────┐
+    │ SUMMARIZE │ Combine all task results
+    └─────┬─────┘ Generate cohesive markdown report
+          │
+          ▼
+    Display final report to user
+```
+
+**Use cases:**
+- Research reports
+- Comprehensive analyses
+- Data aggregation tasks
+
+---
+
+### Path 3: With Chat Interaction (С чатом)
+
+Пользователь задает вопросы о результатах после (или во время) выполнения.
+
+```
+Standard Execution
+         │
+         ▼
+    Some tasks completed
+         │
+         ▼
+    ┌────────────┐
+    │ User sends │
+    │  message   │
+    └─────┬──────┘
+          │
+          ▼
+    ┌──────┐
+    │ CHAT │ Answer based on completed task results
+    └───┬──┘
+        │
+        ▼
+    Display answer
+        │
+        ▼
+    ┌────────────┐
+    │ User sends │
+    │another msg │
+    └─────┬──────┘
+          │
+          ▼
+    ┌──────┐
+    │ CHAT │ Continue conversation
+    └──────┘
+```
+
+**Use cases:**
+- Clarification questions
+- Follow-up queries
+- Interactive exploration
+
+---
+
+### Path 4: Multi-Tool Execution (Множественные инструменты)
+
+Агент использует разные инструменты для разных задач.
+
+```
+Goal: "Analyze tech trends and create a visualization"
+         │
+         ▼
+    ┌────────┐
+    │ START  │ Tasks:
+    └────┬───┘ - "Search for tech trends"
+         │    - "Create summary of findings"
+         │    - "Generate visualization code"
+         │    - "Draw chart image"
+         ▼
+    ┌─────────┐
+    │ ANALYZE │ Task 1 → Tool: search
+    └────┬────┘
+         ▼
+    ┌─────────┐
+    │ EXECUTE │ SearchTool → Market data
+    └────┬────┘
+         ▼
+    ┌─────────┐
+    │ ANALYZE │ Task 2 → Tool: reason
+    └────┬────┘
+         ▼
+    ┌─────────┐
+    │ EXECUTE │ ReasonTool → Analysis
+    └────┬────┘
+         ▼
+    ┌─────────┐
+    │ ANALYZE │ Task 3 → Tool: code
+    └────┬────┘
+         ▼
+    ┌─────────┐
+    │ EXECUTE │ CodeTool → Python chart code
+    └────┬────┘
+         ▼
+    ┌─────────┐
+    │ ANALYZE │ Task 4 → Tool: image
+    └────┬────┘
+         ▼
+    ┌─────────┐
+    │ EXECUTE │ ImageTool → Generate chart
+    └────┬────┘
+         ▼
+    Complete
+```
+
+---
+
+## Структуры данных
+
+### AgentRunModel
+
+```typescript
+interface AgentRunModel {
+  id: string;                    // Unique run ID
+  goal: string;                  // User's high-level objective
+  lifecycle: AgentLifecycle;     // Current state
+  tasks: Task[];                 // All tasks (pending + completed)
+}
+
+type AgentLifecycle =
+  | "offline"   // Not started
+  | "running"   // Actively executing
+  | "pausing"   // Gracefully stopping
+  | "paused"    // Paused state
+  | "stopped";  // Fully stopped
+```
+
+### Task
+
+```typescript
+interface Task {
+  id: string;                    // Unique task ID
+  type: "task";                  // Type discriminator
+  value: string;                 // Task description/query
+  status: TaskStatus;            // Current status
+  result: string;                // Execution result (empty until executed)
+}
+
+type TaskStatus =
+  | "started"     // Created but not yet executing
+  | "executing"   // Currently being analyzed/executed
+  | "completed";  // Finished execution
+```
+
+### Analysis
+
+```typescript
+interface Analysis {
+  reasoning: string;             // Why this tool was chosen
+  action: ToolType;              // Which tool to use
+  arg: string;                   // Argument for the tool
+}
+
+type ToolType =
+  | "search"      // Google search
+  | "code"        // Code generation
+  | "reason"      // Logical reasoning
+  | "image"       // Image generation
+  | "wikipedia"   // Wikipedia search
+  | "sid";        // Personal data search
+```
+
+### ModelSettings
+
+```python
+@dataclass
+class ModelSettings:
+    model: str                    # "gpt-3.5-turbo" | "gpt-4" | etc.
+    temperature: float            # 0.0 - 1.0, default 0.9
+    max_tokens: int               # Default 500
+    language: str                 # "English" | "Russian" | etc.
+    custom_api_key: Optional[str] # User's custom OpenAI key
+```
+
+### Message (UI)
+
+```typescript
+interface Message {
+  type: MessageType;
+  value: string;         // Display text
+  status?: MessageStatus;
+  info?: string;         // Additional info (e.g., streaming result)
+}
+
+type MessageType =
+  | "goal"          // Initial goal message
+  | "thinking"      // Agent is processing
+  | "task"          // Task created
+  | "action"        // Tool selected (analysis)
+  | "system";       // System message
+
+type MessageStatus =
+  | "started"
+  | "completed"
+  | "failed";
+```
+
+---
+
+## Обработка ошибок
+
+### Retryable Errors
+
+```typescript
+const RETRYABLE_ERRORS = [
+  { status: 429, name: "RateLimitError" },      // OpenAI rate limit
+  { status: 503, name: "ServiceUnavailable" },  // Temporary outage
+  { name: "NetworkError" },                     // Connection issues
+  { name: "TimeoutError" },                     // Request timeout
+];
+
+// Retry logic:
+- Wait 2 seconds
+- Retry same work item
+- Max 3 retries
+- Then mark as failed
+```
+
+### Non-Retryable Errors
+
+```typescript
+const FATAL_ERRORS = [
+  { status: 401, name: "AuthenticationError" }, // Invalid API key
+  { status: 402, name: "QuotaExceeded" },       // No credits
+  { status: 404, name: "ModelNotFound" },       // Invalid model
+  { name: "ValidationError" },                  // Invalid input
+];
+
+// Action: Stop agent immediately
+```
+
+### Error Flow
+
+```
+Work.run() throws error
+         │
+         ▼
+    Is retryable?
+    ┌────┴────┐
+    │         │
+   YES       NO
+    │         │
+    ▼         ▼
+work.onError()  Stop agent
+    │           Show error
+    │
+    ▼
+  Return true?
+    │
+    ▼
+  Wait 2s
+    │
+    ▼
+  Retry work
+```
+
+---
+
+## Заключение
+
+AgentGPT использует элегантную модульную архитектуру пайплайнов:
+
+**Основные принципы:**
+1. **Разделение ответственности** - каждый пайплайн имеет четкую задачу
+2. **Потоковая передача** - real-time обновления для лучшего UX
+3. **Динамический выбор инструментов** - OpenAI автоматически выбирает лучший tool
+4. **Расширяемость** - легко добавить новые инструменты и пайплайны
+5. **Fault tolerance** - автоматические retry для временных ошибок
+
+**Жизненный цикл агента:**
+```
+Goal → START (create tasks) → [ANALYZE → EXECUTE] × N → Stop
+                                   ↑_____↓
+                              (loop for each task)
+
+Optional branches:
+- SUMMARIZE (user-triggered)
+- CHAT (user-triggered)
+- CREATE (not currently used)
+```
+
+**Ключевые файлы:**
+- **Orchestration**: `next/src/services/agent/autonomous-agent.ts`
+- **Pipelines**: `next/src/services/agent/agent-work/*.ts`
+- **Backend**: `platform/reworkd_platform/web/api/agent/agent_service/`
+- **Prompts**: `platform/reworkd_platform/web/api/agent/prompts.py`
+- **Tools**: `platform/reworkd_platform/web/api/agent/tools/`
+
+Эта архитектура позволяет AgentGPT эффективно решать сложные многошаговые задачи, автоматически разбивая их на подзадачи и используя подходящие инструменты для каждой.
+
+---
+
+**Автор документации:** AgentGPT Documentation Bot
+**Дата создания:** 2025
+**Версия:** 1.0
+**Связанные документы:** PROMPTS_DOCUMENTATION.md
