@@ -416,3 +416,320 @@ Create a list of search queries that would be needed to accomplish this goal...
 `StartGoalWork.next()` возвращает `undefined`, поэтому основной цикл автоматически создает `AnalyzeTaskWork` для первой задачи из списка.
 
 ---
+
+## Пайплайн 2: ANALYZE - Анализ задачи и выбор инструмента
+
+### Назначение
+
+Анализирует задачу и определяет наиболее подходящий инструмент (tool) для ее выполнения. Использует OpenAI Function Calling для динамического выбора между Search, Code, Reason, Image и другими инструментами.
+
+### Компоненты
+
+**Frontend:** `next/src/services/agent/agent-work/analyze-task-work.ts`
+**Backend Endpoint:** `POST /api/agent/analyze`
+**Backend Handler:** `platform/reworkd_platform/web/api/agent/agent_service/open_ai_agent_service.py:analyze_task_agent()`
+**Промпт:** `analyze_task_prompt` (см. PROMPTS_DOCUMENTATION.md)
+
+### Диаграмма потока
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                    AnalyzeTaskWork.run()                         │
+└─────────────────────────────┬────────────────────────────────────┘
+                              │
+                              ▼
+               ┌──────────────────────────────┐
+               │  Update task status to       │
+               │  "executing"                 │
+               └──────────────┬───────────────┘
+                              │
+                              ▼
+        ┌──────────────────────────────────────────────┐
+        │  api.analyzeTask(goal, task, tool_names)     │
+        │                                               │
+        │  HTTP POST /api/agent/analyze                 │
+        │  Body: {                                      │
+        │    goal: string,                              │
+        │    task: string,                              │
+        │    tool_names: string[],  // ["search"]       │
+        │    model_settings: ModelSettings              │
+        │  }                                            │
+        └─────────────────┬──────────────────────────────┘
+                          │
+                          ▼
+┌─────────────────────────────────────────────────────────────────┐
+│              Backend: analyze_task_agent()                      │
+│                                                                 │
+│  1. Get user tools from tool_names                              │
+│     - Default: SearchTool (search)                              │
+│     - Optional: CodeTool, ImageTool, etc.                       │
+│                                                                 │
+│  2. Convert tools to OpenAI function specs                      │
+│     - Each tool becomes a function definition                   │
+│     - Parameters: {reasoning: string, arg: string}              │
+│                                                                 │
+│  3. Build LangChain with analyze_task_prompt                    │
+│     - Inject: {goal, task, language}                            │
+│                                                                 │
+│  4. Call OpenAI with function_call="auto"                       │
+│     - Model chooses best function                               │
+│     - Returns: function_call.name + arguments                   │
+│                                                                 │
+│  5. Parse function_call response                                │
+│     - Extract: reasoning, arg                                   │
+│     - Return Analysis object                                    │
+└─────────────────────────────┬───────────────────────────────────┘
+                              │
+                              ▼
+                  ┌────────────────────────┐
+                  │  Return Analysis:      │
+                  │  {                     │
+                  │    reasoning: string,  │
+                  │    action: string,     │
+                  │    arg: string         │
+                  │  }                     │
+                  └──────────┬─────────────┘
+                             │
+                             ▼
+┌──────────────────────────────────────────────────────────────────┐
+│                 AnalyzeTaskWork.conclude()                       │
+│                                                                  │
+│  1. Create analysis message with reasoning                       │
+│  2. Add to model.addMessage(analysisMessage)                     │
+│  3. Return: next() = ExecuteTaskWork(task, analysis)             │
+└──────────────────────────────────────────────────────────────────┘
+                             │
+                             ▼
+                    [ExecuteTaskWork added to queue]
+```
+
+### OpenAI Function Calling
+
+#### Доступные инструменты (Functions)
+
+```python
+# Search Tool (по умолчанию)
+{
+  "name": "search",
+  "description": "Search Google for short up to date searches for simple questions about public information news and people.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "reasoning": {
+        "type": "string",
+        "description": "Reasoning is how the task will be accomplished with the current function. Detail your overall plan along with any concerns you have."
+      },
+      "arg": {
+        "type": "string",
+        "description": "The search query to execute."
+      }
+    },
+    "required": ["reasoning", "arg"]
+  }
+}
+
+# Code Tool (если включен пользователем)
+{
+  "name": "code",
+  "description": "Should only be used to write code, refactor code, fix code bugs, and explain programming concepts.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "reasoning": { ... },
+      "arg": {
+        "type": "string",
+        "description": "Detailed description of the code to write."
+      }
+    },
+    "required": ["reasoning", "arg"]
+  }
+}
+
+# Reason Tool (если включен)
+{
+  "name": "reason",
+  "description": "Reason about task via existing information or understanding. Make decisions / selections from options.",
+  "parameters": { ... }
+}
+
+# Image Tool (если включен)
+{
+  "name": "image",
+  "description": "Used to sketch, draw, or generate an image.",
+  "parameters": {
+    "properties": {
+      "reasoning": { ... },
+      "arg": {
+        "type": "string",
+        "description": "The input prompt to the image generator. This should be a detailed description of the image touching on image style, image focus, color, etc."
+      }
+    }
+  }
+}
+```
+
+### Детальный поток данных
+
+#### Входные данные
+
+```typescript
+interface AnalyzeInput {
+  goal: string;        // "Create a comprehensive report on Global Warming"
+  task: string;        // "What are the main causes of Global Warming?"
+  tool_names: string[];  // ["search"] or ["search", "code", "image"]
+  model_settings: ModelSettings;
+  language: string;    // "English"
+}
+```
+
+#### Промпт (упрощенная версия)
+
+```
+You are a task re-prompting AI called AgentGPT.
+
+High level objective: "{goal}"
+Current task: "{task}"
+
+Based on this information, use the best function to make progress or accomplish the task.
+Select the correct function by being smart and efficient.
+
+IMPORTANT: You MUST select a function to continue.
+```
+
+#### Обработка на Backend
+
+```python
+def analyze_task_agent(
+    self,
+    goal: str,
+    task: str,
+    tool_names: List[str],
+    model_settings: ModelSettings,
+    language: str,
+) -> Analysis:
+    # 1. Получить доступные инструменты
+    tools = get_user_tools(tool_names, model_settings, language)
+    # Пример: [SearchTool, CodeTool, ReasonTool]
+
+    # 2. Преобразовать в OpenAI функции
+    functions = [tool.to_openai_function() for tool in tools]
+    # Каждый tool.to_openai_function() возвращает dict с name, description, parameters
+
+    # 3. Создать LangChain цепочку
+    chain = LLMChain(
+        llm=self._create_llm(model_settings, streaming=False),
+        prompt=analyze_task_prompt,
+    )
+
+    # 4. Вызвать с function calling
+    response = chain.generate([{
+        "goal": goal,
+        "task": task,
+        "language": language
+    }], functions=functions, function_call="auto")
+
+    # 5. Парсить ответ
+    function_call = response.generations[0][0].message.additional_kwargs["function_call"]
+
+    # 6. Извлечь reasoning и arg
+    args = json.loads(function_call["arguments"])
+    return Analysis(
+        reasoning=args.get("reasoning", ""),
+        action=function_call["name"],  # "search" | "code" | etc.
+        arg=args.get("arg", "")
+    )
+```
+
+#### Выходные данные
+
+```typescript
+interface Analysis {
+  reasoning: string;  // "To find the causes of Global Warming, I need to search for recent scientific information on this topic."
+  action: string;     // "search" | "code" | "reason" | "image"
+  arg: string;        // "What are the main causes of Global Warming scientific research 2024"
+}
+```
+
+### Пример выполнения
+
+**Вход:**
+```json
+{
+  "goal": "Create a comprehensive report on Global Warming",
+  "task": "What are the main causes of Global Warming?",
+  "tool_names": ["search", "code"],
+  "language": "English"
+}
+```
+
+**Доступные функции для LLM:**
+```json
+[
+  {
+    "name": "search",
+    "description": "Search Google for information..."
+  },
+  {
+    "name": "code",
+    "description": "Write code..."
+  }
+]
+```
+
+**Промпт для LLM:**
+```
+You are a task re-prompting AI called AgentGPT.
+
+High level objective: "Create a comprehensive report on Global Warming"
+Current task: "What are the main causes of Global Warming?"
+
+Select the best function to accomplish this task.
+```
+
+**Ответ LLM (function_call):**
+```json
+{
+  "name": "search",
+  "arguments": {
+    "reasoning": "To answer the question about causes of Global Warming, I need to search for recent scientific information and research findings.",
+    "arg": "What are the main causes of Global Warming according to recent scientific research?"
+  }
+}
+```
+
+**Выход (Analysis):**
+```json
+{
+  "reasoning": "To answer the question about causes of Global Warming, I need to search for recent scientific information and research findings.",
+  "action": "search",
+  "arg": "What are the main causes of Global Warming according to recent scientific research?"
+}
+```
+
+**Результат в UI:**
+- Сообщение анализа с reasoning
+- Задача переходит в статус "executing"
+
+### Логика выбора инструмента
+
+OpenAI автоматически выбирает инструмент на основе:
+
+1. **Описания инструмента** - насколько description соответствует задаче
+2. **Контекста задачи** - содержит ли задача ключевые слова
+3. **Общей цели** - какой инструмент логичен в контексте goal
+
+**Примеры:**
+
+| Задача | Выбранный инструмент | Причина |
+|--------|---------------------|---------|
+| "What is the weather in Tokyo?" | `search` | Нужна актуальная информация |
+| "Write a Python function to sort array" | `code` | Явный запрос на код |
+| "Generate image of sunset" | `image` | Явный запрос на изображение |
+| "Compare options A and B" | `reason` | Требуется логическое рассуждение |
+| "What are the pros and cons?" | `search` → `reason` | Сначала поиск, потом анализ |
+
+### Следующий шаг
+
+`AnalyzeTaskWork.next()` возвращает `ExecuteTaskWork(task, analysis)`, который добавляется в очередь и выполняется следующим.
+
+---
