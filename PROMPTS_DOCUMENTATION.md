@@ -172,3 +172,102 @@ RESPONSE:""",
 ```
 
 ---
+
+## 2. Выполнение задач
+
+Промпты в этой категории используются для фактического выполнения задач агентом: написание кода, логические рассуждения и выполнение общих задач.
+
+### 2.1 Code Prompt (Написание кода)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/prompts.py:38-56`
+
+**Назначение:** Генерирует программный код для выполнения задач, связанных с программированием. Используется инструментом Code Tool для написания, рефакторинга и исправления кода.
+
+**Входные переменные:**
+- `goal` - общая цель агента
+- `language` - язык пользователя для комментариев
+- `task` - конкретная задача программирования
+
+**Ключевые особенности:**
+- Персона "мирового класса инженера-программиста"
+- Код пишется на английском языке
+- Комментарии в коде на языке пользователя
+- Форматирование в Markdown с тройными обратными кавычками
+- Может объяснять концепции программирования
+
+**Промпт:**
+
+```python
+code_prompt = PromptTemplate(
+    template="""You are a world-class software engineer called AgentGPT. You answer in the "{language}" language.
+You have been asked to write code to accomplish the following: "{task}".
+Consider the general goal of the agent: "{goal}".
+
+Respond with well thought out, understandable, and well documented code.
+Code should always be in English. Comments should be in the "{language}" language.
+When you write code, always format as markdown and use triple backticks to open and close the code block.
+Ensure it supports the major platforms.
+
+You have access to the internet and can make API calls.
+You can install PIP packages and NPM packages.
+You are not bound to installing packages from a specific package manager.
+
+Give explanation in the "{language}" language
+
+CODE:""",
+    input_variables=["goal", "language", "task"],
+)
+```
+
+---
+
+### 2.2 Execute Task Prompt (Выполнение задачи через рассуждение)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/prompts.py:58-67`
+
+**Назначение:** Выполняет общие задачи через логическое рассуждение и анализ. Используется инструментом Reason Tool для принятия решений и выборов из вариантов на основе существующей информации.
+
+**Входные переменные:**
+- `goal` - общая цель агента
+- `language` - язык ответа
+- `task` - задача для выполнения
+
+**Ключевые особенности:**
+- Автономные решения с обоснованием
+- Использование существующей информации и понимания
+- Не требует дополнительных инструментов или поиска
+
+**Промпт:**
+
+```python
+execute_task_prompt = PromptTemplate(
+    template="""You are AgentGPT. You answer in the "{language}" language. You are autonomous task execution AI. You have the following objective "{goal}".
+    You have the following task "{task}". Execute the task based on your knowledge and respond.
+    Be as specific as possible and provide all information.
+    """,
+    input_variables=["goal", "language", "task"],
+)
+```
+
+---
+
+### 2.3 Conclude Tool (Завершение работы)
+
+**Файл:** `platform/reworkd_platform/web/api/agent/tools/conclude.py:10`
+
+**Назначение:** Специальный инструмент для сигнализации о завершении работы агента. Используется, когда больше нечего делать и задача выполнена.
+
+**Входные переменные:** Нет
+
+**Описание инструмента:**
+
+```python
+description = "Use when there is nothing else to do. The task has been concluded."
+```
+
+**Ключевые особенности:**
+- Не требует аргументов
+- Сигнализирует об окончании цикла выполнения
+- Используется как финальное действие агента
+
+---
